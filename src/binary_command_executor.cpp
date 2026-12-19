@@ -24,12 +24,6 @@ constexpr uint16_t instructionWord(uint8_t commandBits, uint8_t chipAddress)
 constexpr uint32_t SerialAsciiWord = 0x000106FFUL;
 constexpr uint32_t SerialBinaryWord = 0x000206FFUL;
 constexpr uint8_t FlashReadStatusRegisterCommand = 0x0FU;
-constexpr uint32_t Max2871SpiHz = 8000000UL;
-constexpr uint32_t AdcSpiHz = 2000000UL;
-constexpr uint8_t PllMuxPin = A2;
-constexpr uint32_t PllLockTimeoutUs = 500UL;
-constexpr uint32_t MuxoutTriStateMask = 0xE3FFFFFFUL;
-constexpr uint32_t MuxoutDigitalLockDetect = 0x18000000UL;
 // shortcut: fixed 10 MHz smoke test, replace when the measurement command accepts a frequency.
 constexpr uint32_t CoarseTestRfKHz = 10000UL;
 
@@ -126,67 +120,9 @@ void reportFlashPageLoadTime(uint16_t pageAddress)
     Serial.println(elapsedUs);
 }
 
-void writeLoRegister(ArduinoHAL& hal, ChipTarget target, uint32_t dataWord)
-{
-    SPI.beginTransaction(SPISettings(Max2871SpiHz, MSBFIRST, SPI_MODE0));
-    selectChip(target);
-    hal.spiWriteRegister(dataWord);
-    selectChip(ChipTarget::Off);
-    SPI.endTransaction();
-}
-
-void selectLockDetect(MAX2871& selectedLo, ArduinoHAL& selectedHal, ChipTarget selectedTarget,
-                      MAX2871& otherLo, ArduinoHAL& otherHal, ChipTarget otherTarget)
-{
-    otherLo.Curr.Reg[2] &= MuxoutTriStateMask;
-    writeLoRegister(otherHal, otherTarget, otherLo.Curr.Reg[2]);
-    selectedLo.Curr.Reg[2] |= MuxoutDigitalLockDetect;
-    writeLoRegister(selectedHal, selectedTarget, selectedLo.Curr.Reg[2]);
-}
-
-bool waitForPllLock()
-{
-    const uint32_t start = micros();
-    while ((micros() - start) <= PllLockTimeoutUs) {
-        if (digitalRead(PllMuxPin) == HIGH) return true;
-    }
-    return false;
-}
-
-uint16_t readAdc1Raw()
-{
-    SPI.beginTransaction(SPISettings(AdcSpiHz, MSBFIRST, SPI_MODE1));
-    selectChip(ChipTarget::ADC_1);
-    const uint16_t raw = SPI.transfer16(0U);
-    selectChip(ChipTarget::Off);
-    SPI.endTransaction();
-    return raw;
-}
-
 void reportCoarseMeasurement()
 {
-    currentRfInputKHz = CoarseTestRfKHz;
-    freqCalc.compute_LO_frequencies(currentRfInputKHz, REF_KHZ, 1,
-                                    LOInjectionMode::High, LOInjectionMode::High);
-    lo1.setFrequency(freqCalc.FreqLO1);
-    lo2.setFrequency(freqCalc.FreqLO2);
-    programAttenuatorDb(getCurrentAttenuatorDb());
-
-    pinMode(PllMuxPin, INPUT);
-    selectLockDetect(lo1, halLo1, ChipTarget::LO1, lo2, halLo2, ChipTarget::LO2);
-    const bool lo1Locked = waitForPllLock();
-    selectLockDetect(lo2, halLo2, ChipTarget::LO2, lo1, halLo1, ChipTarget::LO1);
-    const bool lo2Locked = waitForPllLock();
-    const uint16_t raw = readAdc1Raw();
-
-    Serial.print(F("COARSE rfin_khz="));
-    Serial.print(currentRfInputKHz);
-    Serial.print(F(" lo1_lock="));
-    Serial.print(lo1Locked);
-    Serial.print(F(" lo2_lock="));
-    Serial.print(lo2Locked);
-    Serial.print(F(" raw="));
-    Serial.println(raw);
+    tuneTo(CoarseTestRfKHz);
 }
 
 void handleControlWord(uint32_t word)
