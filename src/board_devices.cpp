@@ -126,7 +126,6 @@ void recomputePlan()
 
 namespace {
 
-constexpr uint32_t AdcSpiHz = 2000000UL;
 constexpr uint8_t PllMuxPin = A2;
 constexpr uint32_t PllLockTimeoutUs = 500UL;
 constexpr uint32_t MuxoutTriStateMask = 0xE3FFFFFFUL;
@@ -159,16 +158,6 @@ bool waitForPllLock()
     return false;
 }
 
-uint16_t readAdc1Raw()
-{
-    SPI.beginTransaction(SPISettings(AdcSpiHz, MSBFIRST, SPI_MODE1));
-    selectChip(ChipTarget::ADC_1);
-    const uint16_t raw = SPI.transfer16(0U);
-    selectChip(ChipTarget::Off);
-    SPI.endTransaction();
-    return raw;
-}
-
 } // namespace
 
 void tuneTo(uint32_t khz)
@@ -181,13 +170,11 @@ void tuneTo(uint32_t khz)
     s.lo3Manual = false;
     recomputePlan();
 
-    programAttenuatorDb(getCurrentAttenuatorDb());
     pinMode(PllMuxPin, INPUT);
     selectLockDetect(lo1, halLo1, ChipTarget::LO1, lo2, halLo2, ChipTarget::LO2);
     const bool lo1Locked = waitForPllLock();
     selectLockDetect(lo2, halLo2, ChipTarget::LO2, lo1, halLo1, ChipTarget::LO1);
     const bool lo2Locked = waitForPllLock();
-    const uint16_t raw = readAdc1Raw();
 
     Serial.print(F("rfin_khz="));
     Serial.print(currentRfInputKHz);
@@ -195,6 +182,5 @@ void tuneTo(uint32_t khz)
     Serial.print(lo1Locked);
     Serial.print(F(" lo2_lock="));
     Serial.print(lo2Locked);
-    Serial.print(F(" raw="));
-    Serial.println(raw);
+    Serial.println();
 }
