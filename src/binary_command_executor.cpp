@@ -31,6 +31,7 @@ enum class SerialPayloadMode {
     Command,
     FMNData,
     DirectRegisterData,
+    FrequencyKHz,
 };
 
 struct SerialReceiveState {
@@ -157,6 +158,10 @@ void handleControlWord(uint32_t word)
         commandCode == instructionWord(CmdBeginMacro, AddrMessages) ||
         commandCode == instructionWord(CmdEndMacro, AddrMessages) ||
         commandCode == instructionWord(CmdSquelchLevel, AddrMessages)) {
+        return;
+    }
+    if (commandCode == instructionWord(CmdTuneRf, AddrMessages)) {
+        setSerialPayloadMode(SerialPayloadMode::FrequencyKHz);
         return;
     }
     if (commandCode == instructionWord(CmdResetHardwareReportPllStatus, AddrMessages)) {
@@ -328,7 +333,12 @@ void processBinarySerialByte(uint8_t incomingByte)
 
 void processReceivedWord(uint32_t mode)
 {
-    // Check if the parsed 32-bit word has 0xFF (command flag) in its least-significant byte?
+    if (serialRxState.payloadMode == SerialPayloadMode::FrequencyKHz) {
+        tuneTo(mode);
+        setSerialPayloadMode(SerialPayloadMode::Command);
+        return;
+    }
+    // A command word has 0xFF in its least-significant byte.
     const SerialPayloadMode modeType =
         ((mode & 0xFFU) == 0xFFU) ? SerialPayloadMode::Command : serialRxState.payloadMode;
     if (modeType == SerialPayloadMode::Command) {
