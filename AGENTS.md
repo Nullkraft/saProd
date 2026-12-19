@@ -16,5 +16,5 @@
 - Send Rigol SCPI setup commands sequentially, not in parallel. Scope setup commands can depend on prior settings, for example channel vertical scale must be applied before trigger level.
 
 ## Firmware size budget
-- Treat 80% flash usage in `pio run -e technician` as a hard limit for new feature work
-- When technician firmware reaches 80% flash, stop adding features and begin mitigation work first
+- Treat 80% flash usage in `pio run -e uno` as a hard limit for new feature work
+- When that firmware reaches 80% flash, stop adding features and begin mitigation work first

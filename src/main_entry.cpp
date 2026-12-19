@@ -6,11 +6,6 @@
 #include "board_devices.h"
 #include "command_interface.h"
 #include "console_state.h"
-#include "technician_console.h"
-
-#ifndef SATECH_TECHNICIAN_CONSOLE
-#define SATECH_TECHNICIAN_CONSOLE 0
-#endif
 
 void setup()
 {
@@ -74,20 +69,12 @@ void setup()
     Serial.println(F("Note: Tech Tool for board bring up. 3/26/26"));
 
     tuneTo(currentRfInputKHz);
-#if SATECH_TECHNICIAN_CONSOLE
-    printTechnicianBanner();
-#endif
 }
 
 void loop()
 {
-#if SATECH_TECHNICIAN_CONSOLE
-    // This path is used when operating with the technician console
-    pollTechnicianConsole();
-#else
     // See setup() where you can choose "ascii"  or "binary" communication
     pollSerial();
-#endif
 }
 
 #else

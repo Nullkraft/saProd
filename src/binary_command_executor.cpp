@@ -4,7 +4,6 @@
 #include "board_devices.h"
 #include "board_control.h"
 #include "console_state.h"
-#include "technician_console.h"
 #include "command_Codes.h"
 
 #include <SPI.h>
