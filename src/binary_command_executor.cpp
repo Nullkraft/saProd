@@ -24,8 +24,7 @@ constexpr uint16_t instructionWord(uint8_t commandBits, uint8_t chipAddress)
 constexpr uint32_t SerialAsciiWord = 0x000106FFUL;
 constexpr uint32_t SerialBinaryWord = 0x000206FFUL;
 constexpr uint8_t FlashReadStatusRegisterCommand = 0x0FU;
-// shortcut: fixed 10 MHz smoke test, replace when the measurement command accepts a frequency.
-constexpr uint32_t CoarseTestRfKHz = 10000UL;
+constexpr uint32_t AdcSpiHz = 2000000UL;
 
 // A command word has 0xFF in the least significant byte. FMN and direct-register data never do.
 enum class SerialPayloadMode {
@@ -120,9 +119,19 @@ void reportFlashPageLoadTime(uint16_t pageAddress)
     Serial.println(elapsedUs);
 }
 
+uint16_t readAdc1Raw()
+{
+    SPI.beginTransaction(SPISettings(AdcSpiHz, MSBFIRST, SPI_MODE1));
+    selectChip(ChipTarget::ADC_1);
+    const uint16_t raw = SPI.transfer16(0U);
+    selectChip(ChipTarget::Off);
+    SPI.endTransaction();
+    return raw;
+}
+
 void reportCoarseMeasurement()
 {
-    tuneTo(CoarseTestRfKHz);
+    Serial.println(readAdc1Raw());
 }
 
 void handleControlWord(uint32_t word)
