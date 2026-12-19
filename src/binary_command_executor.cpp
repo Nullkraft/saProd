@@ -12,7 +12,7 @@ namespace {
 
 constexpr uint8_t RECEIVED_WORD_BYTES = 4U;
 ConsoleState& state = consoleState();
-MAX2871* LO;    // Global object for currently selected LO
+MAX2871* LO;
 
 constexpr uint16_t instructionWord(uint8_t commandBits, uint8_t chipAddress)
 {
@@ -32,15 +32,12 @@ constexpr uint32_t MuxoutTriStateMask = 0xE3FFFFFFUL;
 constexpr uint32_t MuxoutDigitalLockDetect = 0x18000000UL;
 // shortcut: fixed 10 MHz smoke test, replace when the measurement command accepts a frequency.
 constexpr uint32_t CoarseTestRfKHz = 10000UL;
-constexpr uint32_t PointRateStartRfKHz = 10000UL;
-constexpr uint32_t PointRateStepRfKHz = 7500UL;
-constexpr uint16_t PointRateDefaultCount = 100U;
 
-// Only Command mode supports 0xFF, FMNData and DirectRegisterData are guaranteed to never have 0xFF in their LSB's
+// A command word has 0xFF in the least significant byte. FMN and direct-register data never do.
 enum class SerialPayloadMode {
-    Command,                // A command is recognized when the 8 LSB's are 0xFF
-    FMNData,                // F, M, and N divider values for programming MAX2871 LO's
-    DirectRegisterData,     // Directly program MAX2871 registers when this mode is set
+    Command,
+    FMNData,
+    DirectRegisterData,
 };
 
 struct SerialReceiveState {
@@ -49,71 +46,19 @@ struct SerialReceiveState {
     uint8_t wordLength;
 };
 
-enum class LoCommand {
-    None,
-    DisableOutput,
-    RfBPowerMinus4,
-    RfBPowerMinus1,
-    RfBPowerPlus2,
-    RfBPowerPlus5,
-    FmnData,
-    Ignored,
-};
-
 SerialReceiveState serialRxState = {
     SerialPayloadMode::Command,
     {0U, 0U, 0U, 0U},
     0U,
 };
 
-bool setChipTarget(uint16_t commandCode, ChipTarget* target)
+void setSerialPayloadMode(SerialPayloadMode mode)
 {
-    if (commandCode == instructionWord(CmdGeneral, AddrLo1)) {
-        *target = ChipTarget::LO1;
-        return true;
-    }
-    if (commandCode == instructionWord(CmdGeneral, AddrLo2)) {
-        *target = ChipTarget::LO2;
-        return true;
-    }
-    if (commandCode == instructionWord(CmdGeneral, AddrLo3)) {
-        *target = ChipTarget::LO3;
-        return true;
-    }
-    return false;   // Handles command codes that are not LO control codes
+    serialRxState.payloadMode = mode;
+    serialRxState.wordLength = 0U;
 }
 
-ChipTarget getChipTarget(uint8_t chipAddress)
-{
-    if (chipAddress == AddrLo1) {
-        LO = &lo1;
-        return ChipTarget::LO1;
-    }
-    if (chipAddress == AddrLo2) {
-        LO = &lo2;
-        return ChipTarget::LO2;
-    }
-    if (chipAddress == AddrLo3) {
-        LO = &lo3;
-        return ChipTarget::LO3;
-    }
-    return ChipTarget::None;
-}
-
-LoCommand getLoCommand(uint8_t commandBits)
-{
-    if (commandBits == CmdRfOff) return LoCommand::DisableOutput;
-    if (commandBits == CmdRfPowerMinus4) return LoCommand::RfBPowerMinus4;
-    if (commandBits == CmdRfPowerMinus1) return LoCommand::RfBPowerMinus1;
-    if (commandBits == CmdRfPowerPlus2) return LoCommand::RfBPowerPlus2;
-    if (commandBits == CmdRfPowerPlus5) return LoCommand::RfBPowerPlus5;
-    if (commandBits == CmdSetFrequency) return LoCommand::FmnData;
-    if (commandBits == CmdMuxTriState || commandBits == CmdMuxDigitalLockDetect ||
-        commandBits == CmdDivaMode) return LoCommand::Ignored;
-    return LoCommand::None;
-}
-
-bool decodeLoCommand(uint16_t commandCode, LoCommand* loCommand)
+bool beginLoFrequencyCommand(uint16_t commandCode)
 {
     if ((commandCode & InstructionCommandFlag) != InstructionCommandFlag) {
         return false;
@@ -121,26 +66,27 @@ bool decodeLoCommand(uint16_t commandCode, LoCommand* loCommand)
     const uint8_t commandByte = static_cast<uint8_t>((commandCode >> 8) & 0xFFU);
     const uint8_t chipAddress = commandByte & 0x0FU;
     const uint8_t commandBits = commandByte >> 4;
-
-    const ChipTarget target = getChipTarget(chipAddress);
-    if (target == ChipTarget::None) {
+    if (commandBits != CmdSetFrequency) {
         return false;
     }
 
-    const LoCommand command = getLoCommand(commandBits);
-    if (command == LoCommand::None) {
+    ChipTarget target = ChipTarget::None;
+    if (chipAddress == AddrLo1) {
+        LO = &lo1;
+        target = ChipTarget::LO1;
+    } else if (chipAddress == AddrLo2) {
+        LO = &lo2;
+        target = ChipTarget::LO2;
+    } else if (chipAddress == AddrLo3) {
+        LO = &lo3;
+        target = ChipTarget::LO3;
+    } else {
         return false;
     }
 
     selectChip(target);
-    *loCommand = command;
+    setSerialPayloadMode(SerialPayloadMode::FMNData);
     return true;
-}
-
-void setSerialPayloadMode(SerialPayloadMode mode)
-{
-    serialRxState.payloadMode = mode;
-    serialRxState.wordLength = 0U;
 }
 
 uint8_t readFlashStatusRegister(uint8_t registerAddress)
@@ -243,53 +189,6 @@ void reportCoarseMeasurement()
     Serial.println(raw);
 }
 
-void reportPointRate(bool fast, uint16_t pointCount)
-{
-    if (pointCount == 0U) {
-        pointCount = PointRateDefaultCount;
-    }
-
-    pinMode(PllMuxPin, INPUT);
-    programAttenuatorDb(getCurrentAttenuatorDb());
-
-    uint32_t prevLo1KHz = 0U;
-    bool havePrevLo1 = false;
-
-    const uint32_t t0 = micros();
-    for (uint16_t i = 0U; i < pointCount; ++i) {
-        const uint32_t rfKHz = PointRateStartRfKHz + (static_cast<uint32_t>(i) * PointRateStepRfKHz);
-        freqCalc.compute_LO_frequencies(rfKHz, REF_KHZ, 1,
-                                        LOInjectionMode::High, LOInjectionMode::High);
-        if (!havePrevLo1 || freqCalc.FreqLO1 != prevLo1KHz) {
-            lo1.setFrequency(freqCalc.FreqLO1);
-            prevLo1KHz = freqCalc.FreqLO1;
-            havePrevLo1 = true;
-        }
-        lo2.setFrequency(freqCalc.FreqLO2);
-
-        if (!fast) {
-            selectLockDetect(lo1, halLo1, ChipTarget::LO1, lo2, halLo2, ChipTarget::LO2);
-            waitForPllLock();
-            selectLockDetect(lo2, halLo2, ChipTarget::LO2, lo1, halLo1, ChipTarget::LO1);
-            waitForPllLock();
-        }
-        readAdc1Raw();
-    }
-    const uint32_t elapsedUs = micros() - t0;
-    const uint32_t rate = (elapsedUs == 0U)
-                              ? 0U
-                              : (static_cast<uint32_t>(pointCount) * 1000000UL) / elapsedUs;
-
-    Serial.print(F("POINTRATE "));
-    Serial.print(fast ? F("fast") : F("norm"));
-    Serial.print(F(" n="));
-    Serial.print(pointCount);
-    Serial.print(F(" us="));
-    Serial.print(elapsedUs);
-    Serial.print(F(" rate="));
-    Serial.println(rate);
-}
-
 void handleControlWord(uint32_t word)
 {
     const uint16_t commandCode = static_cast<uint16_t>(word & 0xFFFFU);
@@ -315,13 +214,6 @@ void handleControlWord(uint32_t word)
         commandCode == instructionWord(CmdSquelchLevel, AddrMessages)) {
         return;
     }
-    if (commandCode == instructionWord(CmdPointRate, AddrMessages)) {
-        const uint16_t payload = static_cast<uint16_t>((word >> 16) & 0xFFFFU);
-        const bool fast = (payload & 0x8000U) != 0U;
-        const uint16_t count = static_cast<uint16_t>(payload & 0x7FFFU);
-        reportPointRate(fast, count);
-        return;
-    }
     if (commandCode == instructionWord(CmdResetHardwareReportPllStatus, AddrMessages)) {
         initializeLo(lo1);
         initializeLo(lo2);
@@ -331,10 +223,6 @@ void handleControlWord(uint32_t word)
     }
     if (commandCode == instructionWord(CmdCommandMode, AddrCommsState)) {
         setSerialPayloadMode(SerialPayloadMode::Command);
-        return;
-    }
-    if (commandCode == instructionWord(CmdFmnMode, AddrCommsState)) {
-        setSerialPayloadMode(SerialPayloadMode::FMNData);
         return;
     }
     if (commandCode == instructionWord(CmdDirectMode, AddrCommsState)) {
@@ -353,40 +241,12 @@ void handleControlWord(uint32_t word)
         selectRef(ReferenceTarget::Ref2);
         return;
     }
-    ChipTarget loTarget;
-    if (setChipTarget(commandCode, &loTarget)) {
-        selectChip(loTarget);
-        return;
-    }
     if (commandCode == instructionWord(CmdDigitalAttenuator, AddrAttenuator)) {
         programAttenuatorRaw(static_cast<uint8_t>((word >> 16) & 0x7FU));
         selectChip(ChipTarget::Off);
         return;
     }
-    LoCommand loCommand;
-    if (decodeLoCommand(commandCode, &loCommand)) {
-        if (loCommand == LoCommand::DisableOutput) {
-            LO->outputSelect(RFNONE);
-            selectChip(ChipTarget::Off);
-        } else if (loCommand == LoCommand::RfBPowerMinus4) {
-            LO->outputPower(-4, RF_B);
-            selectChip(ChipTarget::Off);
-        } else if (loCommand == LoCommand::RfBPowerMinus1) {
-            LO->outputPower(-1, RF_B);
-            selectChip(ChipTarget::Off);
-        } else if (loCommand == LoCommand::RfBPowerPlus2) {
-            LO->outputPower(2, RF_B);
-            selectChip(ChipTarget::Off);
-        } else if (loCommand == LoCommand::RfBPowerPlus5) {
-            LO->outputPower(5, RF_B);
-            selectChip(ChipTarget::Off);
-        } else if (loCommand == LoCommand::FmnData) {
-            setSerialPayloadMode(SerialPayloadMode::FMNData);
-        }
-        return;
-    }
-    if (commandCode == instructionWord(CmdDivaMode, AddrLo2) ||
-        commandCode == instructionWord(CmdDivaMode, AddrLo3)) {
+    if (beginLoFrequencyCommand(commandCode)) {
         return;
     }
     if (commandCode == instructionWord(CmdGeneral, AddrAdc1)) {
@@ -445,49 +305,38 @@ void handleControlWord(uint32_t word)
 
 void handleFmnDataWord(uint32_t packedFMN)
 {
-    uint32_t* reportedFreq;
-    const ChipTarget target = state.chipTarget;
-
     if (LO == nullptr) {
         return;
     }
 
-    switch (target) {
+    uint32_t* reportedFreq = nullptr;
+    switch (state.chipTarget) {
         case ChipTarget::LO1:
             reportedFreq = &freqCalc.FreqLO1;
+            break;
         case ChipTarget::LO2:
             reportedFreq = &freqCalc.FreqLO2;
+            break;
         case ChipTarget::LO3:
             reportedFreq = &freqCalc.FreqLO3;
-        default:
             break;
+        default:
+            return;
     }
 
-    const uint16_t frac = (packedFMN >> 20) & 0x0FFFU;
-    const uint16_t modulus = (packedFMN >> 8) & 0x0FFFU;
-    const uint16_t n = packedFMN & 0x00FFU;
+    const uint16_t frac = static_cast<uint16_t>((packedFMN >> 20) & 0x0FFFU);
+    const uint16_t modulus = static_cast<uint16_t>((packedFMN >> 8) & 0x0FFFU);
+    const uint16_t n = static_cast<uint16_t>(packedFMN & 0x00FFU);
     if (!LO->setFrequency(frac, modulus, n, LO->DIVA)) {
         return;
     }
-    *reportedFreq = LO->fmn2freq();               // Okay for testing only
+    *reportedFreq = LO->fmn2freq();
 }
 
 void handleDirectRegisterDataWord(uint32_t dataWord)
 {
     bool wroteTarget = true;
     switch (state.chipTarget) {
-        case ChipTarget::LO1:
-            writeLoRegister(halLo1, ChipTarget::LO1, dataWord);
-            wroteTarget = false;
-            break;
-        case ChipTarget::LO2:
-            writeLoRegister(halLo2, ChipTarget::LO2, dataWord);
-            wroteTarget = false;
-            break;
-        case ChipTarget::LO3:
-            writeLoRegister(halLo3, ChipTarget::LO3, dataWord);
-            wroteTarget = false;
-            break;
         case ChipTarget::Attenuator:
             programAttenuatorRaw(static_cast<uint8_t>(dataWord & 0x7FU));
             break;
@@ -541,7 +390,7 @@ void processReceivedWord(uint32_t mode)
         handleControlWord(mode);
     } else if (modeType == SerialPayloadMode::FMNData) {
         handleFmnDataWord(mode);
-    } else {  // SerialPayloadMode::DirectRegisterData
+    } else {
         handleDirectRegisterDataWord(mode);
     }
 }
