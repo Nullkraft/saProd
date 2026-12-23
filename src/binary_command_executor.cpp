@@ -152,14 +152,6 @@ void handleControlWord(uint32_t word)
         Serial.print(F("saTech WN2A ready"));
         return;
     }
-    // Unimplemented - Begin/End Macro, Begin/End Sweep, and Squelch Level
-    if (commandCode == instructionWord(CmdBeginSweep, AddrMessages) ||
-        commandCode == instructionWord(CmdEndSweep, AddrMessages) ||
-        commandCode == instructionWord(CmdBeginMacro, AddrMessages) ||
-        commandCode == instructionWord(CmdEndMacro, AddrMessages) ||
-        commandCode == instructionWord(CmdSquelchLevel, AddrMessages)) {
-        return;
-    }
     if (commandCode == instructionWord(CmdTuneRf, AddrMessages)) {
         setSerialPayloadMode(SerialPayloadMode::FrequencyKHz);
         return;

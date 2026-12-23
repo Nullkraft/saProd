@@ -9,7 +9,7 @@ This document defines the 16-bit word used on the serial link in **both directio
 All traffic is sent as **16-bit words**, called "packets".
 
 ```
- 15  14  13  12 | 11  10   9   8   7   6   5   4   3   2   1   0
+[15  14  13  12 ][ 11  10   9   8   7   6   5   4   3   2   1   0]
 [    4-bit tag  ][              12-bit payload                   ]
 ```
 
