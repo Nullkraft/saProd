@@ -27,12 +27,7 @@ const static uint8_t CmdFmnMode = 0x01U;
 const static uint8_t CmdDirectMode = 0x02U;
 
 const static uint8_t CmdMessageRequest = 0x02U;
-const static uint8_t CmdBeginSweep = 0x03U;
-const static uint8_t CmdEndSweep = 0x04U;
 const static uint8_t CmdResetHardwareReportPllStatus = 0x05U;
-const static uint8_t CmdBeginMacro = 0x06U;
-const static uint8_t CmdEndMacro = 0x07U;
-const static uint8_t CmdSquelchLevel = 0x08U;
 const static uint8_t CmdTuneRf = 0x09U;
 
 const static uint8_t CmdFlashId = 0x01U;
