@@ -23,7 +23,6 @@ const static uint8_t CmdRef1 = 0x01U;
 const static uint8_t CmdRef2 = 0x02U;
 
 const static uint8_t CmdCommandMode = 0x00U;
-const static uint8_t CmdFmnMode = 0x01U;
 const static uint8_t CmdDirectMode = 0x02U;
 
 const static uint8_t CmdMessageRequest = 0x02U;
@@ -32,7 +31,6 @@ const static uint8_t CmdTuneRf = 0x09U;
 
 const static uint8_t CmdFlashId = 0x01U;
 const static uint8_t CmdFlashRegisterReport = 0x02U;
-const static uint8_t CmdFlashRegisterWrite = 0x03U;
 const static uint8_t CmdFlashPageLoadTime = 0x04U;
 
 const static uint16_t InstructionCommandFlag = 0x00FFU;
